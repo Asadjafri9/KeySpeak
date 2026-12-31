@@ -7,7 +7,10 @@ Press and hold your chosen key, speak, and **KeySpeak** transcribes your voice l
 ## Features
 
 - **Set Any Hotkey**: Choose `Right Option (⌥)` (default), `Right Command (⌘)`, `Fn / Globe`, `F5`, `Option + Space`, or click **Set Custom Key** to bind any key or shortcut.
-- **Hold-to-Talk or Toggle-to-Talk**: Hold your key while speaking and release to transcribe, or press once to start and again to stop.
+- **Hold to Lock, Hold to Talk, or Tap Toggle**:
+  - **Hold to Lock (default)**: Starts listening immediately on key press. Release early to transcribe right away, or keep holding for 1.5s (configurable: `1s` / `1.5s` / `2s` / `3s`) to lock hands-free and continue listening until you press once more to stop.
+  - **Hold to Talk**: Hold while speaking and release to transcribe.
+  - **Tap Toggle**: Press once to start and press again to stop.
 - **100% Free Local Engines (No Paid API Keys)**:
   - **Whisper Local (`whisper.cpp` with Apple Silicon Metal GPU)**: Supports `Large v3 Turbo (Quantized)` (recommended), `Large v3 Turbo (Full)`, `Large v3 (Maximum Accuracy)`, `Medium (English)`, and `Base (English Fast)`, with 1-click download inside Settings.
   - **Apple Built-in Speech (`SFSpeechRecognizer`)**: Instant, zero-download on-device fallback.
@@ -73,7 +76,7 @@ KeySpeak runs as a **menu bar utility** (waveform icon in the top-right macOS me
    - In Settings, pick a model (default: `Large v3 Turbo (Quantized)`, ~574 MB) and click download.
    - Models and configuration are stored locally in `~/Library/Application Support/KeySpeak/`.
 3. **Test**:
-   - Hold `Right Option (⌥)` (or click **Test Microphone** in Settings), speak, and release to transcribe and paste.
+   - Hold `Right Option (⌥)` to start listening immediately: release early to transcribe right away, or hold for ~1.5 seconds until it locks hands-free, release the key and speak freely, then press `Right Option (⌥)` once more to stop, transcribe, and paste (or click **Test Microphone** in Settings).
 
 ## Development & Tests
 

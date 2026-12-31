@@ -173,6 +173,31 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
 
+                if coordinator.settings.hotkeyMode == .longPressToToggle {
+                    Picker("Hold Delay to Lock:", selection: Binding(
+                        get: { coordinator.settings.holdLockDuration },
+                        set: { coordinator.updateHoldLockDuration($0) }
+                    )) {
+                        Text("1s").tag(1.0)
+                        Text("1.5s").tag(1.5)
+                        Text("2s").tag(2.0)
+                        Text("3s").tag(3.0)
+                    }
+                    .pickerStyle(.segmented)
+
+                    Text("Press \(coordinator.settings.hotkey.displayName) to start listening immediately. Release early to transcribe right away, or keep holding for \(String(format: "%.1f", coordinator.settings.holdLockDuration).replacingOccurrences(of: ".0", with: ""))s to lock hands-free and keep listening until you press again.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                } else if coordinator.settings.hotkeyMode == .holdToTalk {
+                    Text("Hold \(coordinator.settings.hotkey.displayName) while speaking and release to transcribe.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                } else {
+                    Text("Press \(coordinator.settings.hotkey.displayName) once to start listening, and press again to stop.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
                 Toggle("Automatically paste text into active app", isOn: Binding(
                     get: { coordinator.settings.autoPaste },
                     set: { coordinator.updateAutoPaste($0) }

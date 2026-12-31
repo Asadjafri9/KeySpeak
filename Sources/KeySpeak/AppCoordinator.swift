@@ -38,7 +38,8 @@ public final class AppCoordinator: ObservableObject {
 
         self.hotkeyManager = HotkeyManager(
             binding: loadedSettings.hotkey,
-            mode: loadedSettings.hotkeyMode
+            mode: loadedSettings.hotkeyMode,
+            holdLockDuration: loadedSettings.holdLockDuration
         )
 
         setupCallbacks()
@@ -51,7 +52,7 @@ public final class AppCoordinator: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 self?.shutdown()
             }
         }
@@ -181,8 +182,14 @@ public final class AppCoordinator: ObservableObject {
 
     private func setupCallbacks() {
         recorder.onAudioLevel = { [weak self] level in
-            Task { @MainActor [weak self] in
-                self?.hud.updateAudioLevel(level)
+            if Thread.isMainThread {
+                MainActor.assumeIsolated {
+                    self?.hud.updateAudioLevel(level)
+                }
+            } else {
+                Task { @MainActor [weak self] in
+                    self?.hud.updateAudioLevel(level)
+                }
             }
         }
 
@@ -192,13 +199,22 @@ public final class AppCoordinator: ObservableObject {
         hotkeyManager.onReleaseStop = { [weak self] in
             self?.stopRecordingAndTranscribe()
         }
+        hotkeyManager.onHoldLocked = { [weak self] in
+            self?.markHandsFreeLocked()
+        }
         hotkeyManager.onToggle = { [weak self] in
             self?.toggleManualRecording()
+        }
+        hotkeyManager.isSessionActive = { [weak self] in
+            self?.isRecording ?? false
         }
         hotkeyManager.onAccessibilityStatusChanged = { [weak self] trusted in
             Task { @MainActor [weak self] in
                 self?.accessibilityGranted = trusted
             }
+        }
+        hotkeyManager.onCaptureCancelled = { [weak self] in
+            self?.isCapturingHotkey = false
         }
     }
 
@@ -213,14 +229,16 @@ public final class AppCoordinator: ObservableObject {
     }
 
     public func startRecording() {
-        guard !isRecording, !isTranscribing else { return }
+        guard !isRecording, !isTranscribing, !isCapturingHotkey else { return }
 
         if AudioRecorder.authorizationStatus() == .notDetermined {
             Task {
                 let granted = await AudioRecorder.requestPermission()
                 await MainActor.run {
                     self.microphoneGranted = granted
-                    if granted { self.startRecording() }
+                    if !granted {
+                        self.hud.update(state: .error(AudioRecorderError.permissionDenied.localizedDescription))
+                    }
                 }
             }
             return
@@ -230,14 +248,30 @@ public final class AppCoordinator: ObservableObject {
             _ = try recorder.startRecording()
             isRecording = true
             playCueSound("Tink")
-            let hint = settings.hotkeyMode == .holdToTalk
-                ? "Release \(settings.hotkey.displayName) to transcribe"
-                : "Press \(settings.hotkey.displayName) to stop"
+            let hint: String
+            switch settings.hotkeyMode {
+            case .longPressToToggle:
+                let secs = String(format: "%.1f", settings.holdLockDuration).replacingOccurrences(of: ".0", with: "")
+                hint = "Release to transcribe, or hold \(secs)s to lock hands-free"
+            case .holdToTalk:
+                hint = "Release \(settings.hotkey.displayName) to transcribe"
+            case .toggleToTalk:
+                hint = "Press \(settings.hotkey.displayName) to stop"
+            }
             hud.update(state: .recording, hint: hint)
         } catch {
             isRecording = false
             hud.update(state: .error(error.localizedDescription))
         }
+    }
+
+    public func markHandsFreeLocked() {
+        guard isRecording else { return }
+        playCueSound("Ping")
+        hud.update(
+            state: .recording,
+            hint: "Hands-free locked — release key & speak, press \(settings.hotkey.displayName) to stop"
+        )
     }
 
     public func stopRecordingAndTranscribe() {
@@ -377,6 +411,12 @@ public final class AppCoordinator: ObservableObject {
     public func updateHotkeyMode(_ mode: HotkeyMode) {
         settings.hotkeyMode = mode
         hotkeyManager.mode = mode
+        store.saveSettings(settings)
+    }
+
+    public func updateHoldLockDuration(_ duration: TimeInterval) {
+        settings.holdLockDuration = duration
+        hotkeyManager.holdLockDuration = duration
         store.saveSettings(settings)
     }
 

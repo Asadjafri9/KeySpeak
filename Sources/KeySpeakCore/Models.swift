@@ -1,6 +1,7 @@
 import Foundation
 
 public enum HotkeyMode: String, Codable, CaseIterable, Identifiable {
+    case longPressToToggle = "long_press_toggle"
     case holdToTalk = "hold"
     case toggleToTalk = "toggle"
 
@@ -8,8 +9,9 @@ public enum HotkeyMode: String, Codable, CaseIterable, Identifiable {
 
     public var displayName: String {
         switch self {
-        case .holdToTalk: return "Hold Key to Talk"
-        case .toggleToTalk: return "Press to Start / Stop"
+        case .longPressToToggle: return "Hold to Lock"
+        case .holdToTalk: return "Hold to Talk"
+        case .toggleToTalk: return "Tap Toggle"
         }
     }
 }
@@ -162,6 +164,7 @@ public struct TranscriptEntry: Codable, Identifiable, Equatable {
 public struct AppSettings: Codable, Equatable {
     public var hotkey: HotkeyBinding
     public var hotkeyMode: HotkeyMode
+    public var holdLockDuration: TimeInterval
     public var engine: STTEngineKind
     public var selectedModelId: String
     public var languageCode: String
@@ -174,7 +177,8 @@ public struct AppSettings: Codable, Equatable {
 
     public init(
         hotkey: HotkeyBinding = .defaultRightOption,
-        hotkeyMode: HotkeyMode = .holdToTalk,
+        hotkeyMode: HotkeyMode = .longPressToToggle,
+        holdLockDuration: TimeInterval = 1.5,
         engine: STTEngineKind = .whisperLocal,
         selectedModelId: String = "large-v3-turbo-q5_0",
         languageCode: String = "en",
@@ -187,6 +191,7 @@ public struct AppSettings: Codable, Equatable {
     ) {
         self.hotkey = hotkey
         self.hotkeyMode = hotkeyMode
+        self.holdLockDuration = holdLockDuration
         self.engine = engine
         self.selectedModelId = selectedModelId
         self.languageCode = languageCode
@@ -196,5 +201,21 @@ public struct AppSettings: Codable, Equatable {
         self.replacementRules = replacementRules
         self.playSoundEffects = playSoundEffects
         self.customWhisperBinaryPath = customWhisperBinaryPath
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.hotkey = try container.decodeIfPresent(HotkeyBinding.self, forKey: .hotkey) ?? .defaultRightOption
+        self.hotkeyMode = try container.decodeIfPresent(HotkeyMode.self, forKey: .hotkeyMode) ?? .longPressToToggle
+        self.holdLockDuration = try container.decodeIfPresent(TimeInterval.self, forKey: .holdLockDuration) ?? 1.5
+        self.engine = try container.decodeIfPresent(STTEngineKind.self, forKey: .engine) ?? .whisperLocal
+        self.selectedModelId = try container.decodeIfPresent(String.self, forKey: .selectedModelId) ?? "large-v3-turbo-q5_0"
+        self.languageCode = try container.decodeIfPresent(String.self, forKey: .languageCode) ?? "en"
+        self.autoPaste = try container.decodeIfPresent(Bool.self, forKey: .autoPaste) ?? true
+        self.restoreClipboardAfterPaste = try container.decodeIfPresent(Bool.self, forKey: .restoreClipboardAfterPaste) ?? false
+        self.customVocabulary = try container.decodeIfPresent(String.self, forKey: .customVocabulary) ?? ""
+        self.replacementRules = try container.decodeIfPresent([ReplacementRule].self, forKey: .replacementRules) ?? []
+        self.playSoundEffects = try container.decodeIfPresent(Bool.self, forKey: .playSoundEffects) ?? true
+        self.customWhisperBinaryPath = try container.decodeIfPresent(String.self, forKey: .customWhisperBinaryPath) ?? ""
     }
 }

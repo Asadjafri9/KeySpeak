@@ -27,7 +27,11 @@ final class KeySpeakCoreTests: XCTestCase {
 
         let store = SettingsStore(baseDirectory: tempDir)
         var settings = AppSettings()
+        XCTAssertEqual(settings.hotkeyMode, .longPressToToggle)
+        XCTAssertEqual(settings.holdLockDuration, 1.5)
+
         settings.hotkeyMode = .toggleToTalk
+        settings.holdLockDuration = 2.0
         settings.languageCode = "auto"
         settings.customVocabulary = "KeySpeak, Swift"
         settings.replacementRules = [ReplacementRule(find: "swift ui", replaceWith: "SwiftUI")]
@@ -44,6 +48,33 @@ final class KeySpeakCoreTests: XCTestCase {
         XCTAssertEqual(store.loadHistory(), entries)
     }
 
+    func testLegacyAppSettingsDecodingUsesDefaultsForNewFields() throws {
+        let legacyJSON = """
+        {
+          "hotkey": {
+            "keyCode": 61,
+            "modifierFlags": 0,
+            "isModifierOnly": true,
+            "displayName": "Right Option (⌥)"
+          },
+          "hotkeyMode": "hold",
+          "engine": "whisper_local",
+          "selectedModelId": "large-v3-turbo-q5_0",
+          "languageCode": "en",
+          "autoPaste": true,
+          "restoreClipboardAfterPaste": false,
+          "customVocabulary": "",
+          "replacementRules": [],
+          "playSoundEffects": true,
+          "customWhisperBinaryPath": ""
+        }
+        """.data(using: .utf8)!
+
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: legacyJSON)
+        XCTAssertEqual(decoded.hotkeyMode, .holdToTalk)
+        XCTAssertEqual(decoded.holdLockDuration, 1.5)
+    }
+
     func testHotkeyDescription() {
         XCTAssertEqual(
             HotkeyManager.describeShortcut(keyCode: 61, modifierFlags: 0, isModifierOnly: true),
@@ -57,5 +88,22 @@ final class KeySpeakCoreTests: XCTestCase {
             ),
             "Option + Space"
         )
+    }
+
+    func testModifierKeyDownSideSpecificAndFallback() {
+        let rightAltBit: UInt64 = 0x0000_0040
+        let leftAltBit: UInt64 = 0x0000_0020
+        let genericAlt = CGEventFlags.maskAlternate.rawValue
+
+        // Right Option pressed alone
+        XCTAssertTrue(HotkeyManager.isModifierKeyDown(keyCode: 61, flags: CGEventFlags(rawValue: rightAltBit | genericAlt)))
+        // Right Option released while Left Option is still held -> must report false for Right Option
+        XCTAssertFalse(HotkeyManager.isModifierKeyDown(keyCode: 61, flags: CGEventFlags(rawValue: leftAltBit | genericAlt)))
+        // Left Option is true in that state
+        XCTAssertTrue(HotkeyManager.isModifierKeyDown(keyCode: 58, flags: CGEventFlags(rawValue: leftAltBit | genericAlt)))
+        // Virtual keyboard setting only generic maskAlternate (no side bits) falls back cleanly
+        XCTAssertTrue(HotkeyManager.isModifierKeyDown(keyCode: 61, flags: CGEventFlags(rawValue: genericAlt)))
+        // Released completely
+        XCTAssertFalse(HotkeyManager.isModifierKeyDown(keyCode: 61, flags: CGEventFlags(rawValue: 0)))
     }
 }

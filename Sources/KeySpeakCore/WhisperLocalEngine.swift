@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 public enum WhisperLocalError: LocalizedError {
@@ -18,13 +19,24 @@ public enum WhisperLocalError: LocalizedError {
 }
 
 public final class WhisperLocalEngine {
+    private let stateLock = NSLock()
     private var serverProcess: Process?
     private var serverModelPath: String?
-    private var serverPort: Int = 48721
+    private var serverPort: Int = 0
+    private var idleTimer: DispatchSourceTimer?
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
+    private var isBusy = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
 
-    public init() {}
+    private let idleShutdownSeconds: TimeInterval = 120
+
+    public init() {
+        setupMemoryPressureMonitor()
+    }
 
     deinit {
+        memoryPressureSource?.cancel()
+        memoryPressureSource = nil
         stopServer()
     }
 
@@ -54,11 +66,41 @@ public final class WhisperLocalEngine {
     }
 
     public func stopServer() {
-        if let proc = serverProcess, proc.isRunning {
+        let proc = detachServerProcess()
+        if let proc, proc.isRunning {
             proc.terminate()
         }
-        serverProcess = nil
-        serverModelPath = nil
+    }
+
+    private func detachServerProcess() -> Process? {
+        stateLock.withLock {
+            idleTimer?.cancel()
+            idleTimer = nil
+            let p = serverProcess
+            serverProcess = nil
+            serverModelPath = nil
+            serverPort = 0
+            return p
+        }
+    }
+
+    private func stopServerAndWait() async {
+        guard let proc = detachServerProcess(), proc.isRunning else { return }
+        proc.terminate()
+
+        // Wait up to 2 seconds for Metal/RAM release before escalating or starting CLI
+        for _ in 0..<40 {
+            if !proc.isRunning { return }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+
+        if proc.isRunning {
+            Darwin.kill(proc.processIdentifier, SIGKILL)
+            for _ in 0..<10 {
+                if !proc.isRunning { return }
+                try? await Task.sleep(nanoseconds: 20_000_000)
+            }
+        }
     }
 
     public func transcribe(
@@ -73,16 +115,32 @@ public final class WhisperLocalEngine {
             throw WhisperLocalError.modelNotDownloaded(modelDisplayName)
         }
 
-        // Prefer persistent whisper-server if available so the model stays warm in Metal memory
+        await acquireTurn()
+        defer { releaseTurn() }
+
+        stateLock.withLock {
+            idleTimer?.cancel()
+            idleTimer = nil
+        }
+
+        // Prefer persistent whisper-server if available so the model stays warm in Metal memory,
+        // but always stop the server before any CLI fallback so we never load two models at once.
         if let serverBin = Self.resolveServerBinary() {
-            if let text = try? await transcribeViaServer(
-                serverBin: serverBin,
-                audioURL: audioURL,
-                modelURL: modelURL,
-                languageCode: languageCode,
-                prompt: prompt
-            ) {
+            do {
+                let text = try await transcribeViaServer(
+                    serverBin: serverBin,
+                    audioURL: audioURL,
+                    modelURL: modelURL,
+                    languageCode: languageCode,
+                    prompt: prompt
+                )
+                scheduleIdleShutdown()
                 return text
+            } catch {
+                await stopServerAndWait()
+                if error is CancellationError {
+                    throw error
+                }
             }
         }
 
@@ -99,6 +157,93 @@ public final class WhisperLocalEngine {
         )
     }
 
+    // MARK: - Turn Serialization
+
+    private func acquireTurn() async {
+        let shouldWait: Bool = stateLock.withLock {
+            if !isBusy {
+                isBusy = true
+                return false
+            }
+            return true
+        }
+        if !shouldWait { return }
+
+        await withCheckedContinuation { continuation in
+            let resumeImmediately: Bool = stateLock.withLock {
+                if !isBusy {
+                    isBusy = true
+                    return true
+                }
+                waiters.append(continuation)
+                return false
+            }
+            if resumeImmediately {
+                continuation.resume()
+            }
+        }
+    }
+
+    private func releaseTurn() {
+        let next: CheckedContinuation<Void, Never>? = stateLock.withLock {
+            if waiters.isEmpty {
+                isBusy = false
+                return nil
+            }
+            return waiters.removeFirst()
+        }
+        next?.resume()
+    }
+
+    // MARK: - Resource Tuning & Lifecycle
+
+    private static func optimalDecodingParameters() -> (beamSize: Int, bestOf: Int, threads: Int) {
+        let totalRAMBytes = ProcessInfo.processInfo.physicalMemory
+        let isConstrainedMemory = totalRAMBytes <= 9 * 1024 * 1024 * 1024 // <= ~8-9 GB Macs (e.g. 8 GB M1)
+        let cores = ProcessInfo.processInfo.activeProcessorCount
+        let threads = max(2, min(4, cores / 2))
+        if isConstrainedMemory {
+            // Greedy / light best-of avoids GPU stalls & swap thrashing on 8 GB unified memory
+            return (beamSize: 2, bestOf: 2, threads: threads)
+        }
+        return (beamSize: 5, bestOf: 5, threads: max(4, cores / 2))
+    }
+
+    private func setupMemoryPressureMonitor() {
+        let source = DispatchSource.makeMemoryPressureSource(
+            eventMask: [.warning, .critical],
+            queue: DispatchQueue.global(qos: .utility)
+        )
+        source.setEventHandler { [weak self] in
+            guard let self else { return }
+            let canStop = self.stateLock.withLock { !self.isBusy && self.serverProcess != nil }
+            if canStop {
+                self.stopServer()
+            }
+        }
+        source.resume()
+        self.memoryPressureSource = source
+    }
+
+    private func scheduleIdleShutdown() {
+        stateLock.withLock {
+            idleTimer?.cancel()
+            let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+            timer.schedule(deadline: .now() + idleShutdownSeconds)
+            timer.setEventHandler { [weak self] in
+                guard let self else { return }
+                let canStop = self.stateLock.withLock { !self.isBusy }
+                if canStop {
+                    self.stopServer()
+                }
+            }
+            timer.resume()
+            idleTimer = timer
+        }
+    }
+
+    // MARK: - CLI Transcription
+
     private func transcribeViaCLI(
         cliBin: String,
         audioURL: URL,
@@ -108,6 +253,7 @@ public final class WhisperLocalEngine {
     ) async throws -> String {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
+                let tuning = Self.optimalDecodingParameters()
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: cliBin)
 
@@ -118,9 +264,9 @@ public final class WhisperLocalEngine {
                     "-nt",           // no timestamps
                     "-np",           // no extra prints
                     "-sns",          // suppress non-speech tokens
-                    "-bs", "5",      // beam search for higher accuracy
-                    "-bo", "5",
-                    "-t", "\(max(4, ProcessInfo.processInfo.activeProcessorCount / 2))"
+                    "-bs", "\(tuning.beamSize)",
+                    "-bo", "\(tuning.bestOf)",
+                    "-t", "\(tuning.threads)"
                 ]
                 if let prompt, !prompt.isEmpty {
                     args.append(contentsOf: ["--prompt", prompt])
@@ -134,14 +280,31 @@ public final class WhisperLocalEngine {
 
                 do {
                     try process.run()
-                    process.waitUntilExit()
                 } catch {
                     continuation.resume(throwing: WhisperLocalError.processFailed(error.localizedDescription))
                     return
                 }
 
-                let stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-                let stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+                // Drain both pipes concurrently before waitUntilExit() so >64KB stderr/stdout cannot deadlock
+                var stdoutData = Data()
+                var stderrData = Data()
+                let readGroup = DispatchGroup()
+
+                readGroup.enter()
+                DispatchQueue.global(qos: .utility).async {
+                    stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+                    readGroup.leave()
+                }
+
+                readGroup.enter()
+                DispatchQueue.global(qos: .utility).async {
+                    stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+                    readGroup.leave()
+                }
+
+                process.waitUntilExit()
+                readGroup.wait()
+
                 let stdoutStr = String(data: stdoutData, encoding: .utf8) ?? ""
                 let stderrStr = String(data: stderrData, encoding: .utf8) ?? ""
 
@@ -156,6 +319,8 @@ public final class WhisperLocalEngine {
         }
     }
 
+    // MARK: - Server Transcription
+
     private func transcribeViaServer(
         serverBin: String,
         audioURL: URL,
@@ -163,12 +328,12 @@ public final class WhisperLocalEngine {
         languageCode: String,
         prompt: String?
     ) async throws -> String {
-        try await ensureServerRunning(serverBin: serverBin, modelURL: modelURL)
+        let port = try await ensureServerRunning(serverBin: serverBin, modelURL: modelURL)
 
-        let url = URL(string: "http://127.0.0.1:\(serverPort)/inference")!
+        let url = URL(string: "http://127.0.0.1:\(port)/inference")!
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = 45
+        request.timeoutInterval = 120
 
         let boundary = "Boundary-\(UUID().uuidString)"
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
@@ -209,40 +374,56 @@ public final class WhisperLocalEngine {
         return String(data: data, encoding: .utf8) ?? ""
     }
 
-    private func ensureServerRunning(serverBin: String, modelURL: URL) async throws {
-        if let proc = serverProcess, proc.isRunning, serverModelPath == modelURL.path {
-            if await isServerHealthy() {
-                return
+    private func ensureServerRunning(serverBin: String, modelURL: URL) async throws -> Int {
+        let existing: (Process, Int)? = stateLock.withLock {
+            if let proc = serverProcess, proc.isRunning, serverModelPath == modelURL.path, serverPort > 0 {
+                return (proc, serverPort)
             }
+            return nil
         }
 
-        stopServer()
+        if let (_, port) = existing, await isServerHealthy(port: port) {
+            return port
+        }
+
+        await stopServerAndWait()
+
+        let port = Self.findAvailableLocalPort() ?? 48721
+        let tuning = Self.optimalDecodingParameters()
 
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: serverBin)
         proc.arguments = [
             "--host", "127.0.0.1",
-            "--port", "\(serverPort)",
+            "--port", "\(port)",
             "-m", modelURL.path,
-            "-bs", "5",
-            "-bo", "5",
+            "-bs", "\(tuning.beamSize)",
+            "-bo", "\(tuning.bestOf)",
             "-sns",
-            "-t", "\(max(4, ProcessInfo.processInfo.activeProcessorCount / 2))"
+            "-t", "\(tuning.threads)"
         ]
         proc.standardOutput = FileHandle.nullDevice
         proc.standardError = FileHandle.nullDevice
         try proc.run()
 
-        self.serverProcess = proc
-        self.serverModelPath = modelURL.path
+        stateLock.withLock {
+            self.serverProcess = proc
+            self.serverModelPath = modelURL.path
+            self.serverPort = port
+        }
 
-        // Wait up to 20 seconds for Metal model load
-        for _ in 0..<100 {
+        // Wait up to 25 seconds for Metal model load
+        for _ in 0..<125 {
+            if Task.isCancelled {
+                stopServer()
+                throw CancellationError()
+            }
             if !proc.isRunning {
+                stopServer()
                 throw WhisperLocalError.processFailed("whisper-server exited unexpectedly")
             }
-            if await isServerHealthy() {
-                return
+            if await isServerHealthy(port: port) {
+                return port
             }
             try await Task.sleep(nanoseconds: 200_000_000)
         }
@@ -251,8 +432,8 @@ public final class WhisperLocalEngine {
         throw WhisperLocalError.processFailed("Timed out waiting for whisper-server")
     }
 
-    private func isServerHealthy() async -> Bool {
-        guard let url = URL(string: "http://127.0.0.1:\(serverPort)/") else { return false }
+    private func isServerHealthy(port: Int) async -> Bool {
+        guard let url = URL(string: "http://127.0.0.1:\(port)/") else { return false }
         var req = URLRequest(url: url)
         req.timeoutInterval = 0.5
         do {
@@ -261,5 +442,33 @@ public final class WhisperLocalEngine {
         } catch {
             return false
         }
+    }
+
+    private static func findAvailableLocalPort() -> Int? {
+        let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return nil }
+        defer { Darwin.close(fd) }
+
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = 0
+        addr.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+
+        let bindResult = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard bindResult == 0 else { return nil }
+
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let nameResult = withUnsafeMutablePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.getsockname(fd, $0, &len)
+            }
+        }
+        guard nameResult == 0 else { return nil }
+        return Int(UInt16(bigEndian: addr.sin_port))
     }
 }

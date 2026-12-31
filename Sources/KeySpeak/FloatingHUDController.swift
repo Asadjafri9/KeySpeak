@@ -172,6 +172,7 @@ public final class FloatingHUDController {
     private func positionPanel() {
         guard let panel else { return }
         let hosting = panel.contentView
+        hosting?.layoutSubtreeIfNeeded()
         let fitting = hosting?.fittingSize ?? NSSize(width: 300, height: 50)
         let width = max(220, min(420, fitting.width))
         let height = max(44, fitting.height)

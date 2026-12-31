@@ -41,7 +41,7 @@ public enum PasteService {
     }
 
     private static func simulateCommandV() {
-        let source = CGEventSource(stateID: .hidSystemState)
+        let source = CGEventSource(stateID: .privateState)
         let vKeyCode: CGKeyCode = 9 // 'V'
 
         let keyDown = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: true)

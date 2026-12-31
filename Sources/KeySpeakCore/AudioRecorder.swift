@@ -73,6 +73,8 @@ public final class AudioRecorder: NSObject {
         audioRecorder.isMeteringEnabled = true
 
         guard audioRecorder.prepareToRecord(), audioRecorder.record() else {
+            audioRecorder.stop()
+            try? FileManager.default.removeItem(at: fileURL)
             throw AudioRecorderError.failedToStart("AVAudioRecorder failed to initialize input device.")
         }
 
@@ -121,9 +123,10 @@ public final class AudioRecorder: NSObject {
     }
 
     private func startMetering() {
-        DispatchQueue.main.async { [weak self] in
-            self?.meterTimer?.invalidate()
-            self?.meterTimer = Timer.scheduledTimer(withTimeInterval: 0.04, repeats: true) { [weak self] _ in
+        let schedule = { [weak self] in
+            guard let self, self.recorder != nil else { return }
+            self.meterTimer?.invalidate()
+            self.meterTimer = Timer.scheduledTimer(withTimeInterval: 0.06, repeats: true) { [weak self] _ in
                 guard let self, let recorder = self.recorder, recorder.isRecording else { return }
                 recorder.updateMeters()
                 let power = recorder.averagePower(forChannel: 0) // -160 dB to 0 dB
@@ -133,13 +136,23 @@ public final class AudioRecorder: NSObject {
                 self.onAudioLevel?(normalized)
             }
         }
+        if Thread.isMainThread {
+            schedule()
+        } else {
+            DispatchQueue.main.async(execute: schedule)
+        }
     }
 
     private func stopMetering() {
-        DispatchQueue.main.async { [weak self] in
+        let invalidate = { [weak self] in
             self?.meterTimer?.invalidate()
             self?.meterTimer = nil
             self?.onAudioLevel?(0)
+        }
+        if Thread.isMainThread {
+            invalidate()
+        } else {
+            DispatchQueue.main.async(execute: invalidate)
         }
     }
 }
