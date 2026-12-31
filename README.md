@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/keyspeak-logo.png" alt="KeySpeak Logo" width="160" />
+</p>
+
 # KeySpeak
 
 Free, open-source, 100% local speech-to-text menu bar app for macOS.
