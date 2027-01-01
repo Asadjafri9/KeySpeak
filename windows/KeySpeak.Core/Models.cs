@@ -199,7 +199,6 @@ public sealed record ReplacementRule
 
     public ReplacementRule() { }
 
-    [JsonConstructor]
     public ReplacementRule(Guid? id, string find, string replaceWith, bool caseSensitive = false)
     {
         Id = id ?? Guid.NewGuid();
@@ -228,7 +227,6 @@ public sealed record TranscriptEntry
 
     public TranscriptEntry() { }
 
-    [JsonConstructor]
     public TranscriptEntry(
         Guid? id,
         string text,

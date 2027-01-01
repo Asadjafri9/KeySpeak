@@ -41,6 +41,7 @@ public sealed class HotkeyManager : IDisposable
 
     private bool _isModifierKeyHeld;
     private bool _isRegularKeyHeld;
+    private bool _observedPhysicalKeyDownOnPress;
     private bool _isHandsFreeLocked;
     private bool _suppressNextReleaseStop;
     private long _longPressGeneration;
@@ -379,12 +380,14 @@ public sealed class HotkeyManager : IDisposable
                 if (isKeyDown && !_isModifierKeyHeld)
                 {
                     _isModifierKeyHeld = true;
+                    _observedPhysicalKeyDownOnPress = IsVirtualKeyDown(vk);
                     StartWatchdogLocked();
                     action = KeyAction.Pressed;
                 }
                 else if (isKeyUp && _isModifierKeyHeld)
                 {
                     _isModifierKeyHeld = false;
+                    _observedPhysicalKeyDownOnPress = false;
                     InvalidateWatchdogLocked();
                     action = KeyAction.Released;
                 }
@@ -396,6 +399,7 @@ public sealed class HotkeyManager : IDisposable
                     if (!_isRegularKeyHeld)
                     {
                         _isRegularKeyHeld = true;
+                        _observedPhysicalKeyDownOnPress = IsVirtualKeyDown(vk);
                         StartWatchdogLocked();
                         action = KeyAction.PressedAndSwallow;
                     }
@@ -407,6 +411,7 @@ public sealed class HotkeyManager : IDisposable
                 else if (isKeyUp && vk == _binding.KeyCode && _isRegularKeyHeld)
                 {
                     _isRegularKeyHeld = false;
+                    _observedPhysicalKeyDownOnPress = false;
                     InvalidateWatchdogLocked();
                     action = KeyAction.ReleasedAndSwallow;
                 }
@@ -555,11 +560,17 @@ public sealed class HotkeyManager : IDisposable
         bool released = false;
         lock (_stateLock)
         {
+            if (!_observedPhysicalKeyDownOnPress)
+            {
+                return;
+            }
+
             if (_isModifierKeyHeld && _binding.IsModifierOnly)
             {
                 if (!IsVirtualKeyDown(_binding.KeyCode))
                 {
                     _isModifierKeyHeld = false;
+                    _observedPhysicalKeyDownOnPress = false;
                     InvalidateWatchdogLocked();
                     released = true;
                 }
@@ -569,6 +580,7 @@ public sealed class HotkeyManager : IDisposable
                 if (!IsVirtualKeyDown(_binding.KeyCode))
                 {
                     _isRegularKeyHeld = false;
+                    _observedPhysicalKeyDownOnPress = false;
                     InvalidateWatchdogLocked();
                     released = true;
                 }
@@ -601,6 +613,7 @@ public sealed class HotkeyManager : IDisposable
         CancelPendingLongPressLocked();
         _isModifierKeyHeld = false;
         _isRegularKeyHeld = false;
+        _observedPhysicalKeyDownOnPress = false;
         _isHandsFreeLocked = false;
         _suppressNextReleaseStop = false;
         InvalidateWatchdogLocked();
