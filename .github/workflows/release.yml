@@ -18,15 +18,17 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Run Swift unit tests
+        working-directory: macos
         run: swift test
 
       - name: Build release app bundle
+        working-directory: macos
         run: ./scripts/build_app.sh
 
       - name: Package KeySpeak-macOS.zip
         run: |
           mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent build/KeySpeak.app dist/KeySpeak-macOS.zip
+          ditto -c -k --sequesterRsrc --keepParent macos/build/KeySpeak.app dist/KeySpeak-macOS.zip
 
       - name: Upload macOS artifact
         uses: actions/upload-artifact@v4

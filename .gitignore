@@ -2,11 +2,15 @@
 .build/
 .swiftpm/
 build/
+macos/.build/
+macos/.swiftpm/
+macos/build/
 DerivedData/
 *.xcodeproj
 *.xcworkspace
 *.xcuserstate
 Package.resolved
+macos/Package.resolved
 
 # .NET / Windows
 windows/**/bin/

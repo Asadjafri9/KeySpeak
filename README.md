@@ -45,7 +45,7 @@ Pre-built apps for both platforms are available on **[GitHub Releases](https://g
 
 ```bash
 git clone https://github.com/Asadjafri9/KeySpeak.git
-cd KeySpeak
+cd KeySpeak/macos
 ./scripts/build_app.sh
 open build/KeySpeak.app
 ```
@@ -98,6 +98,7 @@ dotnet publish windows\KeySpeak.App\KeySpeak.App.csproj -c Release -r win-x64 --
 
 **macOS:**
 ```bash
+cd macos
 swift test
 ```
 
