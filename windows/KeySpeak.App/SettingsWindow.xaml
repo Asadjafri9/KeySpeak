@@ -1,0 +1,148 @@
+<Window x:Class="KeySpeak.App.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="KeySpeak Settings"
+        Width="620"
+        Height="720"
+        MinWidth="560"
+        MinHeight="600"
+        WindowStartupLocation="CenterScreen"
+        Background="#F5F6F8">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20">
+        <StackPanel>
+            <!-- Header -->
+            <DockPanel Margin="0,0,0,16">
+                <Button x:Name="TestMicButton"
+                        DockPanel.Dock="Right"
+                        Padding="14,8"
+                        FontWeight="SemiBold"
+                        Foreground="White"
+                        Background="#2563EB"
+                        BorderThickness="0"
+                        Click="OnToggleTestMicClick" />
+                <StackPanel>
+                    <TextBlock Text="KeySpeak" FontSize="24" FontWeight="Bold" Foreground="#111827" />
+                    <TextBlock Text="100% Free Local Voice-to-Text on Windows" FontSize="13" Foreground="#6B7280" />
+                </StackPanel>
+            </DockPanel>
+
+            <!-- Setup & Dependencies -->
+            <GroupBox Header="Microphone &amp; Local Whisper Setup" Padding="10" Margin="0,0,0,14" Background="White">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Content="Mic Settings" Padding="10,4" Click="OnOpenMicSettingsClick" />
+                        <TextBlock x:Name="MicStatusText" VerticalAlignment="Center" FontSize="13" />
+                    </DockPanel>
+
+                    <DockPanel Margin="0,0,0,6">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button x:Name="InstallWhisperButton" Content="Install whisper.cpp (1-Click)" Padding="10,4" Margin="0,0,6,0" Click="OnInstallWhisperClick" />
+                            <Button Content="Browse..." Padding="10,4" Margin="0,0,6,0" Click="OnBrowseBinaryClick" />
+                            <Button Content="Refresh" Padding="10,4" Click="OnRefreshClick" />
+                        </StackPanel>
+                        <TextBlock x:Name="WhisperStatusText" VerticalAlignment="Center" FontSize="13" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+
+                    <StackPanel x:Name="BinaryInstallProgressPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="0,4,0,0">
+                        <ProgressBar x:Name="BinaryInstallProgressBar" Width="180" Height="10" Minimum="0" Maximum="1" Margin="0,0,8,0" />
+                        <TextBlock x:Name="BinaryInstallPercentText" FontSize="12" Foreground="#4B5563" />
+                    </StackPanel>
+                    <TextBlock x:Name="BinaryInstallErrorText" Foreground="#DC2626" FontSize="12" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,4,0,0" />
+                </StackPanel>
+            </GroupBox>
+
+            <!-- Hotkey & Behavior -->
+            <GroupBox Header="Push-to-Talk Key &amp; Behavior" Padding="10" Margin="0,0,0,14" Background="White">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,10">
+                        <Button x:Name="CaptureHotkeyButton" DockPanel.Dock="Right" Padding="12,5" FontWeight="SemiBold" Click="OnCaptureHotkeyClick" />
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Active Key:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <Border Background="#E5E7EB" CornerRadius="5" Padding="10,4">
+                                <TextBlock x:Name="ActiveHotkeyText" FontWeight="Medium" />
+                            </Border>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <TextBlock Text="Quick presets:" FontSize="12" Foreground="#6B7280" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ItemsControl x:Name="PresetsList">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Content="{Binding DisplayName}" Padding="8,3" Margin="0,0,6,4" Click="OnPresetClick" Tag="{Binding}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <TextBlock Text="Trigger Mode:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <RadioButton x:Name="ModeHoldLockRadio" Content="Hold to Lock" GroupName="TriggerMode" Margin="0,0,14,0" Checked="OnModeChanged" />
+                        <RadioButton x:Name="ModeHoldTalkRadio" Content="Hold to Talk" GroupName="TriggerMode" Margin="0,0,14,0" Checked="OnModeChanged" />
+                        <RadioButton x:Name="ModeTapToggleRadio" Content="Tap Toggle" GroupName="TriggerMode" Checked="OnModeChanged" />
+                    </StackPanel>
+
+                    <StackPanel x:Name="HoldDelayPanel" Orientation="Horizontal" Margin="0,0,0,6">
+                        <TextBlock Text="Hold Delay to Lock:" VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <RadioButton x:Name="Delay10Radio" Content="1s" GroupName="HoldDelay" Margin="0,0,10,0" Checked="OnDelayChanged" />
+                        <RadioButton x:Name="Delay15Radio" Content="1.5s" GroupName="HoldDelay" Margin="0,0,10,0" Checked="OnDelayChanged" />
+                        <RadioButton x:Name="Delay20Radio" Content="2s" GroupName="HoldDelay" Margin="0,0,10,0" Checked="OnDelayChanged" />
+                        <RadioButton x:Name="Delay30Radio" Content="3s" GroupName="HoldDelay" Checked="OnDelayChanged" />
+                    </StackPanel>
+
+                    <TextBlock x:Name="ModeHelpText" FontSize="12" Foreground="#6B7280" TextWrapping="Wrap" Margin="0,0,0,10" />
+
+                    <CheckBox x:Name="AutoPasteCheck" Content="Automatically paste text into active app (Ctrl+V)" Margin="0,0,0,4" Checked="OnBehaviorChanged" Unchecked="OnBehaviorChanged" />
+                    <CheckBox x:Name="RestoreClipboardCheck" Content="Restore previous clipboard after pasting" Margin="0,0,0,4" Checked="OnBehaviorChanged" Unchecked="OnBehaviorChanged" />
+                    <CheckBox x:Name="SoundEffectsCheck" Content="Play start/stop sound cues" Checked="OnBehaviorChanged" Unchecked="OnBehaviorChanged" />
+                </StackPanel>
+            </GroupBox>
+
+            <!-- Language & Models -->
+            <GroupBox Header="Local Whisper Models (100% Free &amp; Offline)" Padding="10" Margin="0,0,0,14" Background="White">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <TextBlock Text="Language:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <ComboBox x:Name="LanguageCombo" Width="220" DisplayMemberPath="Name" SelectedValuePath="Code" SelectionChanged="OnLanguageChanged" />
+                    </StackPanel>
+
+                    <StackPanel x:Name="ModelsContainer" />
+                    <TextBlock x:Name="ModelErrorText" Foreground="#DC2626" FontSize="12" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,6,0,0" />
+                </StackPanel>
+            </GroupBox>
+
+            <!-- Accuracy Boost -->
+            <GroupBox Header="Accuracy Boost: Custom Vocabulary &amp; Spelling Rules" Padding="10" Margin="0,0,0,14" Background="White">
+                <StackPanel>
+                    <TextBlock Text="Custom names, technical terms, or brands (comma-separated):" FontSize="12" Foreground="#6B7280" Margin="0,0,0,4" />
+                    <TextBox x:Name="VocabularyBox" Padding="6,4" Margin="0,0,0,10" TextChanged="OnVocabularyChanged" />
+
+                    <TextBlock Text="Exact auto-replace rules:" FontSize="12" Foreground="#6B7280" Margin="0,0,0,4" />
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="NewRuleFindBox" Grid.Column="0" Padding="6,4" ToolTip="Heard as" />
+                        <TextBlock Grid.Column="1" Text=" → " VerticalAlignment="Center" Margin="6,0" />
+                        <TextBox x:Name="NewRuleReplaceBox" Grid.Column="2" Padding="6,4" ToolTip="Replace with" />
+                        <Button Grid.Column="3" Content="Add" Padding="12,4" Margin="8,0,0,0" Click="OnAddRuleClick" />
+                    </Grid>
+                    <StackPanel x:Name="RulesContainer" />
+                </StackPanel>
+            </GroupBox>
+
+            <!-- Recent Transcripts -->
+            <GroupBox Header="Recent Transcripts" Padding="10" Background="White">
+                <StackPanel x:Name="HistoryContainer" />
+            </GroupBox>
+        </StackPanel>
+    </ScrollViewer>
+</Window>

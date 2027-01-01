@@ -8,12 +8,19 @@ DerivedData/
 *.xcuserstate
 Package.resolved
 
+# .NET / Windows
+windows/**/bin/
+windows/**/obj/
+*.user
+*.suo
+dist/
+
 # macOS
 .DS_Store
 .AppleDouble
 .LSOverride
 ._*
 
-# Local Whisper models (downloaded at runtime to ~/Library/Application Support/KeySpeak/models)
+# Local Whisper models (downloaded at runtime)
 *.bin
 *.gguf
