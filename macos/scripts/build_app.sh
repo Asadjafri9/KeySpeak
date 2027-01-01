@@ -19,6 +19,13 @@ if [[ ! -f "$BIN_PATH" ]]; then
   exit 1
 fi
 
+if pgrep -x "$APP_NAME" >/dev/null 2>&1; then
+  echo "Stopping running $APP_NAME instance before updating bundle..."
+  osascript -e "tell application \"$APP_NAME\" to quit" >/dev/null 2>&1 || true
+  sleep 1
+  pkill -x "$APP_NAME" >/dev/null 2>&1 || true
+fi
+
 rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp "$BIN_PATH" "$MACOS_DIR/$APP_NAME"

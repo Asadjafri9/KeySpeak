@@ -106,4 +106,86 @@ final class KeySpeakCoreTests: XCTestCase {
         // Released completely
         XCTAssertFalse(HotkeyManager.isModifierKeyDown(keyCode: 61, flags: CGEventFlags(rawValue: 0)))
     }
+
+    func testSilenceHallucinationDetection() {
+        XCTAssertTrue(TextPostProcessor.isLikelySilenceHallucination("Thank you."))
+        XCTAssertTrue(TextPostProcessor.isLikelySilenceHallucination("Thank you.\nThank you."))
+        XCTAssertTrue(TextPostProcessor.isLikelySilenceHallucination("Thank you. Thanks for watching!"))
+        XCTAssertFalse(TextPostProcessor.isLikelySilenceHallucination("Thank you, Asad"))
+        XCTAssertFalse(TextPostProcessor.isLikelySilenceHallucination("Please send that email"))
+    }
+
+    func testAnalyzePCM16WAVDetectsSilenceAndSignal() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("KeySpeakAudioTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let silentURL = tempDir.appendingPathComponent("silent.wav")
+        try writeTestPCM16WAV(to: silentURL, samples: [Int16](repeating: 0, count: 1600), includeFillerChunk: true)
+        let silentMetrics = try XCTUnwrap(AudioRecorder.analyzePCM16WAV(at: silentURL))
+        XCTAssertEqual(silentMetrics.sampleCount, 1600)
+        XCTAssertEqual(silentMetrics.peakAmplitude, 0)
+        XCTAssertTrue(silentMetrics.isDeadSignal)
+        XCTAssertTrue(silentMetrics.isLowSpeechEnergy)
+
+        let speechSamples = (0..<1600).map { i -> Int16 in
+            Int16(sin(Double(i) * 0.2) * 8000.0)
+        }
+        let speechURL = tempDir.appendingPathComponent("speech.wav")
+        try writeTestPCM16WAV(to: speechURL, samples: speechSamples, includeFillerChunk: false)
+        let speechMetrics = try XCTUnwrap(AudioRecorder.analyzePCM16WAV(at: speechURL))
+        XCTAssertEqual(speechMetrics.sampleCount, 1600)
+        XCTAssertFalse(speechMetrics.isDeadSignal)
+        XCTAssertFalse(speechMetrics.isLowSpeechEnergy)
+        XCTAssertGreaterThan(speechMetrics.peakAmplitude, 0.2)
+    }
+
+    private func writeTestPCM16WAV(to url: URL, samples: [Int16], includeFillerChunk: Bool) throws {
+        var data = Data()
+        func appendASCII(_ str: String) {
+            data.append(contentsOf: str.utf8)
+        }
+        func appendUInt32(_ val: UInt32) {
+            var le = val.littleEndian
+            withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+        }
+        func appendUInt16(_ val: UInt16) {
+            var le = val.littleEndian
+            withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+        }
+
+        let pcmByteCount = UInt32(samples.count * 2)
+        let fillerPayload = Data(repeating: 0, count: includeFillerChunk ? 16 : 0)
+        let fillerTotal = includeFillerChunk ? UInt32(8 + fillerPayload.count) : 0
+        let riffSize = UInt32(4 + 24 + fillerTotal + 8) + pcmByteCount
+
+        appendASCII("RIFF")
+        appendUInt32(riffSize)
+        appendASCII("WAVE")
+
+        appendASCII("fmt ")
+        appendUInt32(16)
+        appendUInt16(1) // PCM
+        appendUInt16(1) // Mono
+        appendUInt32(16000)
+        appendUInt32(32000)
+        appendUInt16(2)
+        appendUInt16(16)
+
+        if includeFillerChunk {
+            appendASCII("FLLR")
+            appendUInt32(UInt32(fillerPayload.count))
+            data.append(fillerPayload)
+        }
+
+        appendASCII("data")
+        appendUInt32(pcmByteCount)
+        for sample in samples {
+            var le = sample.littleEndian
+            withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+        }
+
+        try data.write(to: url)
+    }
 }

@@ -278,10 +278,13 @@ public final class AppCoordinator: ObservableObject {
         guard isRecording else { return }
         isRecording = false
 
-        let captured: (url: URL, duration: TimeInterval)
+        let captured: (url: URL, duration: TimeInterval, metrics: AudioSignalMetrics?)
         do {
-            captured = try recorder.stopRecording()
+            captured = try recorder.stopRecordingWithMetrics()
         } catch {
+            if case AudioRecorderError.permissionDenied = error {
+                microphoneGranted = false
+            }
             hud.update(state: .error(error.localizedDescription))
             return
         }
@@ -293,6 +296,7 @@ public final class AppCoordinator: ObservableObject {
         let activeSettings = settings
         let preset = WhisperModelPreset.preset(for: activeSettings.selectedModelId)
         let modelURL = store.modelFileURL(for: preset)
+        let isLowSpeechEnergy = captured.metrics?.isLowSpeechEnergy ?? false
 
         Task {
             defer {
@@ -336,7 +340,7 @@ public final class AppCoordinator: ObservableObject {
 
                 await MainActor.run {
                     self.isTranscribing = false
-                    if cleaned.isEmpty {
+                    if cleaned.isEmpty || (isLowSpeechEnergy && TextPostProcessor.isLikelySilenceHallucination(cleaned)) {
                         self.hud.update(state: .error("Didn't catch any words. Try speaking closer to the mic."))
                         return
                     }
